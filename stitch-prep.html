@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body>
+<title>Stitch prep</title>
+<meta name="claude:search" content="Turns a picture into an embroidery-ready SVG for Ink/Stitch and Inkscape. Drop in a logo or clip art, pick thread colors and finished size, then download and save as PES. An image to embroidery converter or auto digitizer.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: controls column beside a fabric preview; stacks on phones */
+:root{--bg:#eef0f3;--panel:#fff;--fg:#1c2330;--mute:#5b6577;--line:#d3d8e0;--accent:#1f5fbf;--on:#fff;--cloth:#e4e0d6;--warn:#8a5200}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141820;--panel:#1d232e;--fg:#e8ebf1;--mute:#9aa4b5;--line:#313a49;--accent:#7fb0ff;--on:#0d1420;--cloth:#3a3d44;--warn:#f0b35a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141820;--panel:#1d232e;--fg:#e8ebf1;--mute:#9aa4b5;--line:#313a49;--accent:#7fb0ff;--on:#0d1420;--cloth:#3a3d44;--warn:#f0b35a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:1.5rem;margin:0 0 4px}p{margin:0 0 12px;color:var(--mute)}
+.cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.side{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.view{flex:2 1 320px;min-width:0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+#drop{display:block;border:2px dashed var(--accent);text-align:center;padding:18px;cursor:pointer}
+#drop:focus-within,#drop.over{outline:3px solid var(--accent)}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+label.f{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0}
+select,input[type=number]{font:inherit;padding:4px;width:9em;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+input[type=range]{width:9em}
+.sw{display:flex;align-items:center;gap:10px;margin:6px 0}.sw input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--line);background:none}
+canvas{display:block;width:100%;height:auto;background:var(--cloth);border-radius:6px}
+button{font:inherit;font-weight:600;padding:11px 16px;border-radius:6px;border:0;background:var(--accent);color:var(--on);cursor:pointer;width:100%}
+button:disabled{opacity:.45;cursor:default}
+#warn{color:var(--warn)}ol{padding-left:20px;margin:6px 0}
+</style>
+<main>
+<h1>Stitch prep</h1>
+<p>Turn a picture into an Ink/Stitch design. Works best on logos, clip art and drawings with solid colors. Your image stays on this device.</p>
+<div class="cols">
+<div class="side">
+<label id="drop" class="box">Choose or drop an image<br><small>PNG, JPG, GIF or WebP</small><input type="file" id="file" accept="image/*"></label>
+<div class="box">
+<label class="f">Thread colors <span><output id="kv">4</output> <input type="range" id="k" min="2" max="10" value="4"></span></label>
+<label class="f">Hoop <select id="hoop"><option value="100,100">4 × 4 in</option><option value="130,180">5 × 7 in</option><option value="160,260">6 × 10 in</option></select></label>
+<label class="f">Design width (in) <input type="number" id="wid" min="0.5" max="12" step="0.1" value="3.5"></label>
+<label class="f">Remove background <input type="checkbox" id="bg" checked></label>
+<label class="f">Also inside letters and rings <input type="checkbox" id="holes" checked></label>
+<label class="f">Drop specks under (mm²) <input type="number" id="speck" min="0" max="50" step="1" value="4"></label>
+</div>
+<div class="box"><strong>Colors</strong><p>Click a swatch to change it. Untick to leave it unstitched.</p><div id="sws"></div></div>
+</div>
+<div class="view">
+<canvas id="cv" width="600" height="600"></canvas>
+<p id="info" style="margin-top:8px">Showing nothing yet. Add an image to see the stitch areas.</p>
+<p id="warn" role="status"></p>
+<button id="dl" disabled>Download design (SVG)</button>
+<div class="box" style="margin-top:14px"><strong>Make the PES file</strong>
+<ol><li>Open the downloaded SVG in Inkscape.</li><li>Choose File, then Save a Copy.</li><li>In the file type list, pick "Ink/Stitch: Brother Embroidery Format (.pes)" and save.</li></ol>
+<p style="margin:0">To check the stitching first: Extensions, Ink/Stitch, Visualise and Export, Simulator.</p></div>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let img=null,name='design',R=null,off=new Set(),custom=[];
+const lab=(r,g,b)=>{const f=v=>{v/=255;return v>.04045?((v+.055)/1.055)**2.4:v/12.92},c=v=>v>.008856?Math.cbrt(v):7.787*v+16/116;r=f(r);g=f(g);b=f(b);const x=c((r*.4124+g*.3576+b*.1805)/.95047),y=c(r*.2126+g*.7152+b*.0722),z=c((r*.0193+g*.1192+b*.9505)/1.08883);return[116*y-16,500*(x-y),200*(y-z)]};
+const d2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+const hex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+
+function analyze(){
+  if(!img)return;
+  const s=600/Math.max(img.width,img.height),W=Math.max(1,Math.round(img.width*s)),H=Math.max(1,Math.round(img.height*s)),N=W*H;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(img,0,0,W,H);
+  const px=x.getImageData(0,0,W,H).data,L=new Array(N),lbl=new Int16Array(N),bgm=new Uint8Array(N);
+  for(let i=0;i<N;i++){L[i]=lab(px[4*i],px[4*i+1],px[4*i+2]);if(px[4*i+3]<128)bgm[i]=1}
+  const nb=i=>{const a=[],X=i%W;if(X>0)a.push(i-1);if(X<W-1)a.push(i+1);if(i>=W)a.push(i-W);if(i<N-W)a.push(i+W);return a};
+  if($('bg').checked){
+    const edge=[];for(let i=0;i<N;i++)if(i<W||i>=N-W||i%W==0||i%W==W-1)edge.push(i);
+    const bins={};let best=null;for(const i of edge){if(bgm[i])continue;const key=L[i].map(v=>Math.round(v/8)).join();(bins[key]=bins[key]||[]).push(i);if(!best||bins[key].length>best.length)best=bins[key]}
+    const clear=edge.filter(i=>bgm[i]).length>edge.length/2;
+    if(best&&!clear){const ref=L[best[0]],st=edge.filter(i=>d2(L[i],ref)<150);st.forEach(i=>bgm[i]=1);
+      if($('holes').checked)for(let i=0;i<N;i++)if(d2(L[i],ref)<150)bgm[i]=1;
+      while(st.length){for(const j of nb(st.pop()))if(!bgm[j]&&d2(L[j],ref)<150){bgm[j]=1;st.push(j)}}}
+  }
+  const fg=[];for(let i=0;i<N;i++)if(!bgm[i])fg.push(i);
+  if(!fg.length){R=null;$('warn').textContent='Nothing left after removing the background. Untick "Remove background".';draw();return}
+  // k-means, seeded from the most distinct colors so results repeat
+  const step=Math.max(1,Math.floor(fg.length/6000)),smp=fg.filter((_,i)=>i%step==0).map(i=>L[i]);
+  const bins={};for(const p of smp){const key=p.map(v=>Math.round(v/10)).join();(bins[key]=bins[key]||[]).push(p)}
+  const cand=Object.values(bins).sort((a,b)=>b.length-a.length).map(a=>({p:a[0],n:a.length}));
+  const cen=[cand[0].p];const K=+$('k').value;
+  while(cen.length<K){let b=null,bs=0;for(const q of cand){const sc=Math.min(...cen.map(m=>d2(q.p,m)))*Math.sqrt(q.n);if(sc>bs){bs=sc;b=q.p}}if(!b||Math.min(...cen.map(m=>d2(b,m)))<100)break;cen.push(b)}
+  const near=p=>{let b=0,bd=1e18;for(let j=0;j<cen.length;j++){const d=d2(p,cen[j]);if(d<bd){bd=d;b=j}}return b};
+  for(let it=0;it<10;it++){const sum=cen.map(()=>[0,0,0,0]);for(const p of smp){const s=sum[near(p)];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++}sum.forEach((s,j)=>{if(s[3])cen[j]=[s[0]/s[3],s[1]/s[3],s[2]/s[3]]})}
+  for(let i=0;i<N;i++)lbl[i]=bgm[i]?-1:near(L[i]);
+  for(let pass=0;pass<2;pass++){const src=lbl.slice(),n=new Int16Array(cen.length+1);
+    for(let y=1;y<H-1;y++)for(let X=1;X<W-1;X++){const i=y*W+X;n.fill(0);let b=src[i],bc=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)n[src[i+dy*W+dx]+1]++;
+      for(let j=0;j<n.length;j++)if(n[j]>bc){bc=n[j];b=j-1}if(bc>=5)lbl[i]=b}}
+  // physical scale comes from the stitched area only
+  let x0=W,y0=H,x1=0,y1=0;for(let i=0;i<N;i++)if(lbl[i]>=0){const X=i%W,Y=i/W|0;x0=Math.min(x0,X);y0=Math.min(y0,Y);x1=Math.max(x1,X+1);y1=Math.max(y1,Y+1)}
+  if(x1<=x0){R=null;draw();return}
+  const [hw,hh]=$('hoop').value.split(',').map(Number);
+  const want=(+$('wid').value||3.5)*25.4,bw=x1-x0,bh=y1-y0;
+  const fit=Math.max(Math.min(hw/bw,hh/bh),Math.min(hh/bw,hw/bh));
+  const mm=Math.min(want/bw,fit);
+  // absorb specks into their most common neighbor
+  const comps=()=>{const id=new Int32Array(N).fill(-1),list=[];for(let i=0;i<N;i++){if(id[i]>=0)continue;const m=[i];id[i]=list.length;for(let h=0;h<m.length;h++)for(const j of nb(m[h]))if(id[j]<0&&lbl[j]==lbl[i]){id[j]=list.length;m.push(j)}list.push(m)}return{id,list}};
+  const min=Math.max(6,(+$('speck').value||0)/(mm*mm));
+  for(const m of comps().list.sort((a,b)=>a.length-b.length)){const own=lbl[m[0]],n={};let per=0;for(const i of m){const q=nb(i);per+=4-q.length;for(const j of q)if(lbl[j]!=own){n[lbl[j]]=(n[lbl[j]]||0)+1;per++}}
+    // specks, plus slivers narrower than about 0.5 mm such as soft-edge fringes
+    if(m.length>=min&&(own<0||2*m.length/per*mm>=.5))continue;const k=Object.keys(n).sort((a,b)=>n[b]-n[a])[0];if(k!==undefined)for(const i of m)lbl[i]=+k}
+  const {id,list}=comps(),shapes=[];
+  list.forEach((m,ci)=>{const col=lbl[m[0]];if(col<0||m.length<6)return;
+    const inside=(X,Y)=>X>=0&&Y>=0&&X<W&&Y<H&&id[Y*W+X]==ci,out=new Map();
+    const add=(ax,ay,bx,by)=>{const k=ay*(W+1)+ax;(out.get(k)||out.set(k,[]).get(k)).push([bx,by])};
+    for(const i of m){const X=i%W,Y=i/W|0;if(!inside(X,Y-1))add(X,Y,X+1,Y);if(!inside(X+1,Y))add(X+1,Y,X+1,Y+1);if(!inside(X,Y+1))add(X+1,Y+1,X,Y+1);if(!inside(X-1,Y))add(X,Y+1,X,Y)}
+    const loops=[];
+    for(const [start,arr] of out)while(arr.length){let cx=start%(W+1),cy=start/(W+1)|0,dx=0,dy=0;const pts=[];
+      for(;;){const a=out.get(cy*(W+1)+cx);if(!a||!a.length)break;let pick=0;if(a.length>1){const r=a.findIndex(q=>q[0]-cx==-dy&&q[1]-cy==dx);if(r>=0)pick=r}
+        const [nx,ny]=a.splice(pick,1)[0];pts.push([(cx+nx)/2,(cy+ny)/2]);dx=nx-cx;dy=ny-cy;cx=nx;cy=ny;if(cy*(W+1)+cx==start)break}
+      if(pts.length>=4){const p=simplify(pts,.7);if(p.length>=3)loops.push(p)}}
+    if(loops.length)shapes.push({col,area:m.length,loops})});
+  const area=cen.map(()=>0);shapes.forEach(s=>area[s.col]+=s.area);
+  shapes.sort((a,b)=>area[b.col]-area[a.col]||a.col-b.col||b.area-a.area);
+  const rgb=cen.map(()=>[0,0,0,0]);for(const i of fg)if(lbl[i]>=0&&near(L[i])==lbl[i]){const s=rgb[lbl[i]];s[0]+=px[4*i];s[1]+=px[4*i+1];s[2]+=px[4*i+2];s[3]++}
+  const colors=rgb.map(s=>s[3]?hex([s[0]/s[3],s[1]/s[3],s[2]/s[3]]):'#000000');
+  R={shapes,colors,area,x0,y0,bw,bh,mm,capped:mm<want/bw-1e-9};
+  custom=colors.slice();off=new Set();swatches();draw();
+}
+function simplify(p,eps){
+  let far=0,fd=-1;p.forEach((q,i)=>{const d=(q[0]-p[0][0])**2+(q[1]-p[0][1])**2;if(d>fd){fd=d;far=i}});
+  const dp=a=>{if(a.length<3)return a;const[x1,y1]=a[0],[x2,y2]=a[a.length-1],len=Math.hypot(x2-x1,y2-y1)||1;let m=0,mi=0;
+    for(let i=1;i<a.length-1;i++){const d=Math.abs((x2-x1)*(y1-a[i][1])-(x1-a[i][0])*(y2-y1))/len;if(d>m){m=d;mi=i}}
+    return m>eps?dp(a.slice(0,mi+1)).slice(0,-1).concat(dp(a.slice(mi))):[a[0],a[a.length-1]]};
+  return dp(p.slice(0,far+1)).slice(0,-1).concat(dp(p.slice(far).concat([p[0]])).slice(0,-1));
+}
+function swatches(){
+  const box=$('sws');box.textContent='';
+  R.colors.map((_,i)=>i).filter(i=>R.area[i]).sort((a,b)=>R.area[b]-R.area[a]).forEach((i,n)=>{
+    const d=document.createElement('label');d.className='sw';
+    const on=document.createElement('input');on.type='checkbox';on.checked=true;on.onchange=()=>{on.checked?off.delete(i):off.add(i);draw()};
+    const c=document.createElement('input');c.type='color';c.value=custom[i];c.oninput=()=>{custom[i]=c.value;draw()};
+    d.append(on,c,'Color '+(n+1));box.append(d)});
+}
+function draw(){
+  const cv=$('cv'),x=cv.getContext('2d');
+  if(!R){cv.width=cv.height=600;x.clearRect(0,0,600,600);$('dl').disabled=true;$('sws').textContent='';$('info').textContent='No stitch areas to show.';return}
+  const s=900/Math.max(R.bw,R.bh),pad=30;cv.width=R.bw*s+2*pad;cv.height=R.bh*s+2*pad;
+  let n=0;for(const sh of R.shapes){if(off.has(sh.col))continue;n++;x.beginPath();for(const l of sh.loops){l.forEach((p,i)=>x[i?'lineTo':'moveTo']((p[0]-R.x0)*s+pad,(p[1]-R.y0)*s+pad));x.closePath()}x.fillStyle=custom[sh.col];x.fill('evenodd')}
+  const w=R.bw*R.mm/25.4,h=R.bh*R.mm/25.4,stitches=R.shapes.filter(q=>!off.has(q.col)).reduce((a,q)=>a+q.area,0)*R.mm*R.mm/.41;
+  $('info').textContent=`${w.toFixed(2)} × ${h.toFixed(2)} in, ${n} shapes, very roughly ${Math.max(100,Math.round(stitches/100)*100).toLocaleString()} stitches.`;
+  const msg=[];if(R.capped)msg.push('Width was reduced to fit the hoop.');if(n>60)msg.push('Lots of small shapes, which means many thread jumps. Try fewer colors or a higher speck limit.');
+  $('warn').textContent=msg.join(' ');$('dl').disabled=!n;
+}
+function buildSVG(){
+  const f=v=>+v.toFixed(2),W=f(R.bw*R.mm),H=f(R.bh*R.mm);
+  const used=[...new Set(R.shapes.filter(s=>!off.has(s.col)).map(s=>s.col))];
+  const groups=used.map((c,n)=>{const angle=[45,-45,0,90][n%4];
+    return `<g id="color${n+1}" inkscape:label="Color ${n+1}">`+R.shapes.filter(s=>s.col==c).map((s,i)=>{
+      const d=s.loops.map(l=>'M '+l.map(p=>f((p[0]-R.x0)*R.mm)+','+f((p[1]-R.y0)*R.mm)).join(' L ')+' Z').join(' ');
+      return `<path id="c${n+1}s${i+1}" d="${d}" style="fill:${custom[c]};fill-rule:evenodd;stroke:none" inkstitch:angle="${angle}" inkstitch:row_spacing_mm="0.25" inkstitch:max_stitch_length_mm="3" inkstitch:pull_compensation_mm="0.2" inkstitch:fill_underlay="True"/>`}).join('')+'</g>'}).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:inkstitch="http://inkstitch.org/namespace" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">
+<metadata><inkstitch:inkstitch_svg_version>4</inkstitch:inkstitch_svg_version></metadata>
+${groups}
+</svg>`;
+}
+function load(file){
+  if(!file)return;const u=URL.createObjectURL(file),i=new Image();
+  i.onload=()=>{img=i;name=file.name.replace(/\.[^.]+$/,'')||'design';URL.revokeObjectURL(u);analyze()};
+  i.onerror=()=>{$('warn').textContent='That file could not be read as an image. Try a PNG or JPG.'};i.src=u;
+}
+$('file').onchange=e=>load(e.target.files[0]);
+const dr=$('drop');dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')};dr.ondragleave=()=>dr.classList.remove('over');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('over');load(e.dataTransfer.files[0])};
+for(const id of ['hoop','wid','bg','holes','speck','k'])$(id).onchange=analyze;
+$('k').oninput=()=>$('kv').textContent=$('k').value;
+const dlp=window.claude?.use?window.claude.use('downloads'):Promise.resolve(null);
+$('dl').onclick=async()=>{
+  const data=buildSVG(),filename=name+' stitch.svg';
+  try{const d=await dlp;
+    if(d)await d.save({filename,data});
+    else if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'image/svg+xml'}));a.download=filename;a.click()}
+    else $('warn').textContent='Downloads are not available in this view. Open the page in a desktop browser.';
+  }catch(e){if(e.code!='declined')$('warn').textContent='The download did not go through. Try again.'}
+};
+</script>
+
+</body></html>
